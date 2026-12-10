@@ -1,0 +1,229 @@
+import { cleanInvisible } from './text.js';
+
+// Header of a new message. Android: "10/12/2026 00:56 - " or "12/10/26, 12:56 AM - ".
+// iOS: "[10/12/2026, 00:56:12] ". Spaces are normalized before matching.
+const DATE = String.raw`(\d{1,4})([\/.\-])(\d{1,2})\2(\d{1,4})\.?,?\s+(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s*([ap]\.?\s?m\.?)?`;
+const ANDROID_RE = new RegExp(`^${DATE}\\s*[-–]\\s+`, 'i');
+const IOS_RE = new RegExp(`^\\[${DATE}\\]\\s*`, 'i');
+
+const SENDER_RE = /^([^:\n]{1,80}?):\s([\s\S]*)$/;
+const SYSTEM_VERB_RE =
+  /\s(added|removed|left|joined|created|changed|deleted|turned|pinned|adicionou|removeu|saiu|entrou|criou|mudou|alterou|apagou|fixou|añadió|eliminó|salió|se unió|creó|cambió)\b/i;
+
+const OMITTED_RE = /^<(media omitted|mídia oculta|midia oculta|multimedia omitido|archivo omitido|medien ausgeschlossen)>$/i;
+const IOS_OMITTED_RE =
+  /^(image|photo|video|audio|sticker|gif|document|contact card|imagem|foto|vídeo|áudio|figurinha|documento|cartão de contato|imagen|audio|stickers?)\s+(omitted|omitid[oa]|ocultad[oa]|omitida)$/i;
+const ATTACHED_RE = /<(?:attached|anexado|adjunto):\s*([^>]+)>/i;
+const FILE_ATTACHED_RE = /^(\S+\.\w{2,5})\s+\((file attached|arquivo anexado|archivo adjunto)\)/i;
+const LOCATION_RE = /^(location|localização|ubicación|localizacao):\s/i;
+const POLL_RE = /^(poll|enquete|encuesta):\s*$/im;
+const DELETED_RE =
+  /^(this message was deleted\.?|you deleted this message\.?|mensagem apagada\.?|essa mensagem foi apagada\.?|esta mensagem foi apagada\.?|você apagou esta mensagem\.?|voce apagou esta mensagem\.?|se eliminó este mensaje\.?|eliminaste este mensaje\.?)$/i;
+const EDITED_RE = /\s*<(this message was edited|mensagem editada|se editó este mensaje)>\s*$/i;
+
+function mediaKindFromName(name) {
+  const n = name.toLowerCase();
+  if (/sticker|\.webp$/.test(n)) return 'sticker';
+  if (/photo|img-|\.(jpe?g|png|heic)$/.test(n)) return 'photo';
+  if (/gif/.test(n)) return 'gif';
+  if (/video|vid-|\.(mp4|mov|3gp)$/.test(n)) return 'video';
+  if (/audio|ptt-|aud-|\.(opus|m4a|mp3|ogg|aac)$/.test(n)) return 'audio';
+  if (/\.vcf$/.test(n)) return 'contact';
+  return 'document';
+}
+
+function mediaKindFromWord(word) {
+  const w = word.toLowerCase();
+  if (/image|photo|imagem|foto|imagen/.test(w)) return 'photo';
+  if (/vídeo|video/.test(w)) return 'video';
+  if (/áudio|audio/.test(w)) return 'audio';
+  if (/sticker|figurinha/.test(w)) return 'sticker';
+  if (/gif/.test(w)) return 'gif';
+  if (/contact|contato/.test(w)) return 'contact';
+  return 'document';
+}
+
+/** Classify the body of a message: plain text, media, deleted, or edited text. */
+export function classifyBody(body) {
+  let text = body;
+  let edited = false;
+  if (EDITED_RE.test(text)) {
+    edited = true;
+    text = text.replace(EDITED_RE, '');
+  }
+  const t = text.trim();
+  if (DELETED_RE.test(t)) return { kind: 'deleted', text: '', edited };
+  if (OMITTED_RE.test(t)) return { kind: 'media', media: 'media', text: '', edited };
+  const omitted = t.match(IOS_OMITTED_RE);
+  if (omitted) return { kind: 'media', media: mediaKindFromWord(omitted[1]), text: '', edited };
+  const att = t.match(ATTACHED_RE);
+  if (att) {
+    const caption = t.replace(ATTACHED_RE, '').trim();
+    return { kind: 'media', media: mediaKindFromName(att[1]), text: caption, edited };
+  }
+  const fa = t.match(FILE_ATTACHED_RE);
+  if (fa) {
+    const caption = t.slice(fa[0].length).trim();
+    return { kind: 'media', media: mediaKindFromName(fa[1]), text: caption, edited };
+  }
+  if (LOCATION_RE.test(t)) return { kind: 'media', media: 'location', text: '', edited };
+  if (POLL_RE.test(t.split('\n')[0])) return { kind: 'media', media: 'poll', text: t.split('\n').slice(1).join('\n'), edited };
+  if (t === 'null') return { kind: 'media', media: 'media', text: '', edited };
+  return { kind: 'text', text, edited };
+}
+
+/** Pull @mentions out of the raw text (WhatsApp wraps names in U+2068…U+2069). */
+export function extractRawMentions(raw) {
+  const out = [];
+  for (const m of raw.matchAll(/@⁨([^⁩]{1,60})⁩/g)) out.push(cleanInvisible(m[1]).trim());
+  const rest = raw.replace(/@⁨[^⁩]*⁩/g, ' ');
+  for (const m of rest.matchAll(/@(\+?\d[\d ]{6,18}\d)/g)) out.push(m[1].replace(/\s/g, ''));
+  for (const m of rest.matchAll(/(?:^|\s)@([\p{L}][\p{L}\p{M}'’.-]{1,30})/gu)) out.push(m[1]);
+  return out;
+}
+
+function splitNames(s) {
+  return s
+    .split(/,\s*|\s+(?:and|e|y)\s+/i)
+    .map((x) => cleanInvisible(x).replace(/^[“"']|[”"'.]$/g, '').trim())
+    .filter((x) => x && !/^(you|você|voce|tú|tu)$/i.test(x));
+}
+
+/** Names mentioned in system lines such as "Ana added Bia" or "Caio saiu". */
+export function membersFromSystem(text) {
+  const t = cleanInvisible(text).trim();
+  const found = { joined: [], left: [] };
+  let m;
+  if ((m = t.match(/^(.+?)\s(?:added|adicionou|añadió a?)\s(.+)$/i))) {
+    found.joined.push(...splitNames(m[2]), ...splitNames(m[1]));
+  } else if ((m = t.match(/^(.+?)\s(?:joined using|entrou usando|se unió usando|joined)/i))) {
+    found.joined.push(...splitNames(m[1]));
+  } else if ((m = t.match(/^(.+?)\s(?:created (?:the )?group|criou o grupo|creó el grupo)/i))) {
+    found.joined.push(...splitNames(m[1]));
+  } else if ((m = t.match(/^(.+?)\s(?:removed|removeu|eliminó a?)\s(.+)$/i))) {
+    found.left.push(...splitNames(m[2]));
+    found.joined.push(...splitNames(m[1]));
+  } else if ((m = t.match(/^(.+?)\s(?:left|saiu|salió)\.?$/i))) {
+    found.left.push(...splitNames(m[1]));
+  }
+  return found;
+}
+
+function to24h(h, ampm) {
+  if (!ampm) return h;
+  const pm = /^p/i.test(ampm);
+  if (h === 12) return pm ? 12 : 0;
+  return pm ? h + 12 : h;
+}
+
+/**
+ * Decide whether dates are day-first, month-first or year-first.
+ * Uses impossible values first, then picks the order that keeps time moving forward.
+ */
+export function detectDateOrder(headers) {
+  if (!headers.length) return 'DMY';
+  if (headers.some((h) => h.a.length === 4)) return 'YMD';
+  if (headers.some((h) => +h.a > 12)) return 'DMY';
+  if (headers.some((h) => +h.b > 12)) return 'MDY';
+  const score = (order) => {
+    let back = 0;
+    let prev = -Infinity;
+    for (const h of headers) {
+      const ts = buildTs(h, order);
+      if (ts < prev) back++;
+      prev = ts;
+    }
+    return back;
+  };
+  const dmy = score('DMY');
+  const mdy = score('MDY');
+  if (dmy !== mdy) return dmy < mdy ? 'DMY' : 'MDY';
+  return headers.some((h) => h.ampm) ? 'MDY' : 'DMY';
+}
+
+function buildTs(h, order) {
+  let y, mo, d;
+  if (order === 'YMD') [y, mo, d] = [+h.a, +h.b, +h.c];
+  else if (order === 'MDY') [mo, d, y] = [+h.a, +h.b, +h.c];
+  else [d, mo, y] = [+h.a, +h.b, +h.c];
+  if (y < 100) y += 2000;
+  return Date.UTC(y, mo - 1, d, to24h(+h.h, h.ampm), +h.mi, +(h.s || 0));
+}
+
+function matchHeader(line) {
+  const m = line.match(IOS_RE) || line.match(ANDROID_RE);
+  if (!m) return null;
+  return {
+    a: m[1], b: m[3], c: m[4], h: m[5], mi: m[6], s: m[7], ampm: m[8],
+    rest: line.slice(m[0].length),
+  };
+}
+
+/**
+ * Parse a WhatsApp "Export chat" text file.
+ * Returns { platform, title, messages, events, members, dateOrder }.
+ * Timestamps are wall-clock times stored as UTC milliseconds (read them with getUTC*).
+ */
+export function parseWhatsApp(input, { dateOrder: forcedOrder } = {}) {
+  const lines = input.replace(/\r\n?/g, '\n').split('\n');
+  const raw = [];
+  for (const original of lines) {
+    const line = original.replace(/^[‎‏﻿]+/, '').replace(/[  ]/g, ' ');
+    const h = matchHeader(line);
+    if (h) raw.push({ header: h, body: h.rest });
+    else if (raw.length) raw[raw.length - 1].body += '\n' + original;
+  }
+  if (!raw.length) {
+    throw new Error(
+      "This doesn't look like a WhatsApp export. Open the chat, tap the menu, choose Export chat, and paste the whole text file here."
+    );
+  }
+
+  const order = forcedOrder || detectDateOrder(raw.map((r) => r.header));
+  const messages = [];
+  const events = [];
+  const members = new Set();
+  const left = new Set();
+
+  for (const { header, body } of raw) {
+    const ts = buildTs(header, order);
+    if (Number.isNaN(ts)) continue;
+    const sm = body.match(SENDER_RE);
+    const senderCandidate = sm ? cleanInvisible(sm[1]).trim() : null;
+    const isSystemLine = !sm || SYSTEM_VERB_RE.test(' ' + senderCandidate);
+    if (isSystemLine) {
+      const text = cleanInvisible(body).trim();
+      events.push({ ts, text });
+      const f = membersFromSystem(text);
+      f.joined.forEach((n) => members.add(n));
+      f.left.forEach((n) => left.add(n));
+      continue;
+    }
+    const rawMsg = sm[2];
+    const startsWithMark = /^[‎‏]/.test(rawMsg);
+    const mentions = extractRawMentions(rawMsg);
+    const msgText = cleanInvisible(rawMsg);
+    const c = classifyBody(msgText);
+    // iOS writes system notices as "Group name: ‎notice". Media and deletions also carry the mark.
+    if (startsWithMark && c.kind === 'text') {
+      events.push({ ts, text: msgText.trim() });
+      const f = membersFromSystem(msgText);
+      f.joined.forEach((n) => members.add(n));
+      f.left.forEach((n) => left.add(n));
+      continue;
+    }
+    messages.push({
+      ts,
+      sender: senderCandidate,
+      kind: c.kind,
+      media: c.media || null,
+      text: c.text,
+      edited: c.edited,
+      mentions,
+      replyTo: null,
+    });
+  }
+
+  messages.sort((x, y) => x.ts - y.ts);
+  return { platform: 'whatsapp', title: null, messages, events, members: [...members], left: [...left], dateOrder: order };
+}
