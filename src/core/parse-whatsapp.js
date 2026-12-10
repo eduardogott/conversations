@@ -7,7 +7,7 @@ const ANDROID_RE = new RegExp(`^${DATE}\\s*[-–]\\s+`, 'i');
 // Newer exports put a dash before system lines: "[12/3/26, 3:28:28 PM] - [Ligação]".
 const IOS_RE = new RegExp(`^\\[${DATE}\\]\\s*(?:[-–]\\s+)?`, 'i');
 
-const SENDER_RE = /^([^:\n]{1,80}?):\s([\s\S]*)$/;
+const SENDER_RE = /^([^:\n]{1,80}?):(?:\s([\s\S]*))?$/;
 const SYSTEM_VERB_RE =
   /\s(added|removed|left|joined|created|changed|deleted|turned|pinned|adicionou|removeu|saiu|entrou|criou|mudou|alterou|apagou|fixou|añadió|eliminó|salió|se unió|creó|cambió)\b/i;
 
@@ -16,7 +16,7 @@ const SYSTEM_VERB_RE =
 const MEDIA_NOUNS = [
   'image', 'photo', 'video', 'audio', 'sticker', 'gif', 'document', 'contact card', 'voice message', 'video note',
   'view once (?:photo|video|message|voice message)', 'media',
-  'imagem', 'foto', 'vídeo', 'áudio', 'figurinha', 'documento', 'cartão de contato', 'contato',
+  'imagem', 'imagem de produto', 'foto', 'vídeo', 'áudio', 'figurinha', 'documento', 'cartão de contato', 'cartão do contato', 'contato',
   'mensagem de voz', 'mensagem de vídeo', 'recado de vídeo', 'mídia', 'midia',
   '(?:mensagem de )?visualização única', '(?:foto|vídeo|imagem) de visualização única',
   'imagen', 'archivo', 'nota de voz', 'mensaje de voz', 'multimedia', 'stickers?', 'medien',
@@ -26,6 +26,9 @@ const OMITTED_WORD = '(?:omitted|omitid[oa]|ocultad[oa]|ocult[oa]|excluíd[oa]|a
 const OMITTED_RE = new RegExp(`^(${MEDIA_NOUNS})\\s+${OMITTED_WORD}$`, 'i');
 // Bracketed form, which newer exports follow with the caption: "<imagem ocultada> minha cidade".
 const BRACKET_OMITTED_RE = new RegExp(`^<\\s*(${MEDIA_NOUNS})\\s+${OMITTED_WORD}\\s*>\\s*([\\s\\S]*)$`, 'i');
+// iPhone puts the caption first, then the placeholder after a direction mark:
+// "Janta ‎imagem ocultada", "Notas.pdf • ‎2 páginas ‎documento omitido".
+const TRAILING_OMITTED_RE = new RegExp(`^([\\s\\S]*?)\\s*\u200e(${MEDIA_NOUNS})\\s+${OMITTED_WORD}\\s*$`, 'i');
 // Marks the start of an album; the photos follow as their own messages.
 const ALBUM_RE = /^<(mensagem de [áa]lbum|album message|mensaje de [áa]lbum)>$/i;
 const ATTACHED_RE = /<(?:attached|anexado|adjunto):\s*([^>]+)>/i;
@@ -38,13 +41,15 @@ const DELETED_RE =
 // A message the phone never managed to decrypt.
 const WAITING_RE =
   /^(waiting for this message|aguardando (esta |essa )?mensagem|esperando (este |el )?mensaje)(\.?|\.\s+[^\n]{3,80})$/i;
-// Calls show up as messages in iPhone exports: "‎Missed voice call", "‎Chamada de vídeo, 12 min".
-const DURATION = String.raw`(?:,?\s*\d+\s*(?:s|sec|seg|min|h|hr|hora)\w*)`;
+// Calls show up as messages in iPhone exports: "‎Missed voice call", "‎Ligação de voz. ‎42 segundos",
+// "‎Ligação de vídeo perdida", "Ligação de voz perdida. Toque para retornar".
+const CALL_TAIL = String.raw`(?:[.,]?\s*(?:\d+\s*(?:segundos?|minutos?|horas?|seconds?|minutes?|hours?|segundos?|s|sec|seg|min|h|hr)\b|não atendida|no answer|toque para retornar|clique para retornar|tap to call back|click to call back|sin respuesta|toca para devolver la llamada))*\.?`;
 const CALL_RE = new RegExp(
-  String.raw`^(?:(?:missed|silenced)\s+)?(?:group\s+)?(?:voice|video)\s+call(?:${DURATION}|,?\s*(?:no answer|tap to call back|click to call back))?\.?$|` +
-    String.raw`^(?:chamada|ligação|llamada)\s+(?:de\s+)?(?:voz|vídeo|video)(?:\s+(?:em|de)\s+grupo|\s+grupal)?(?:\s+(?:perdida|silenciada|não atendida))?(?:${DURATION}|,?\s*(?:toque para retornar|clique para retornar|sin respuesta))?\.?$`,
+  String.raw`^(?:(?:missed|silenced)\s+)?(?:group\s+)?(?:voice|video)\s+call${CALL_TAIL}$|` +
+    String.raw`^(?:chamada|ligação|llamada)\s+(?:de\s+)?(?:voz|vídeo|video)(?:\s+(?:em|de)\s+grupo|\s+grupal)?(?:\s+(?:perdida|silenciada|não atendida))?${CALL_TAIL}$`,
   'i'
 );
+const ENCRYPTION_RE = /criptografia de ponta a ponta|end-to-end encrypted|cifrado de extremo a extremo|cifrados de extremo a extremo/i;
 const FORWARDED_RE = /^\s*\[(encaminhada|forwarded|reenviado)\]\s*/i;
 const EDITED_RE = /\s*<(this message was edited|mensagem editada|esta mensagem foi editada|essa mensagem foi editada|se editó este mensaje)>\s*$/i;
 
@@ -225,6 +230,7 @@ export function parseWhatsApp(input, { dateOrder: forcedOrder } = {}) {
   const events = [];
   const members = new Set();
   const left = new Set();
+  let title = null;
 
   for (const { header, body } of raw) {
     const ts = buildTs(header, order);
@@ -240,14 +246,25 @@ export function parseWhatsApp(input, { dateOrder: forcedOrder } = {}) {
       f.left.forEach((n) => left.add(n));
       continue;
     }
-    const rawMsg = sm[2];
+    const rawMsg = sm[2] || '';
     const startsWithMark = /^[‎‏]/.test(rawMsg);
     const mentions = extractRawMentions(rawMsg);
     const msgText = cleanInvisible(rawMsg);
+    if (!msgText.trim()) continue; // an empty line opens an album on iPhone
     const c = classifyBody(msgText);
+    const trailing = c.kind === 'text' && rawMsg.match(TRAILING_OMITTED_RE);
+    if (trailing) {
+      const media = mediaKindFromWord(trailing[2]);
+      c.kind = 'media';
+      c.media = media;
+      // A document's "caption" is its file name and page count.
+      c.text = media === 'document' ? '' : cleanInvisible(trailing[1]).trim();
+    }
     if (c.kind === 'album') continue;
     // iOS writes system notices as "Group name: ‎notice". Media and deletions also carry the mark.
     if (startsWithMark && c.kind === 'text') {
+      // iPhone names the chat as the sender of the encryption notice.
+      if (!title && ENCRYPTION_RE.test(msgText)) title = senderCandidate;
       events.push({ ts, text: msgText.trim() });
       const f = membersFromSystem(msgText);
       f.joined.forEach((n) => members.add(n));
@@ -267,5 +284,5 @@ export function parseWhatsApp(input, { dateOrder: forcedOrder } = {}) {
   }
 
   messages.sort((x, y) => x.ts - y.ts);
-  return { platform: 'whatsapp', title: null, messages, events, members: [...members], left: [...left], dateOrder: order };
+  return { platform: 'whatsapp', title, messages, events, members: [...members], left: [...left], dateOrder: order };
 }

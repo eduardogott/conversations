@@ -22,11 +22,14 @@ export function loadInput(platform, { text, bytes, fileName }) {
       const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
       content = isZip ? textFromWhatsAppZip(bytes) : new TextDecoder('utf-8').decode(bytes);
     }
-    if (content && /^\s*[{[]/.test(content)) {
+    // iPhone exports start with "[13/10/2023, 21:08:36]", so a leading "[" alone doesn't mean JSON.
+    if (content && /^[\s\uFEFF\u200E]*(\{|\[\s*[{\]])/.test(content)) {
       throw new Error('This looks like a Telegram export. Use the Telegram page for JSON files.');
     }
     const chat = parseWhatsApp(content || '');
-    if (fileName) chat.title = fileName.replace(/^WhatsApp Chat (with|com|con) /i, '').replace(/\.(txt|zip)$/i, '');
+    // Android names the file after the chat; iPhone names the zip after it and the text "_chat.txt".
+    const fromFile = fileName && fileName.replace(/\.(txt|zip)$/i, '').replace(/^WhatsApp Chat\s*(?:with|com|con|-|–)\s*/i, '').trim();
+    if (fromFile && !/^_?chat$/i.test(fromFile)) chat.title = fromFile;
     return { chats: [chat] };
   }
   let content = text;

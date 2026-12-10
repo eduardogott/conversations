@@ -4,6 +4,17 @@ O WhatsWrapped e o TeleWrapped seguem o [versionamento semântico](https://semve
 
 O número da versão fica no `package.json`.
 
+## 0.2.1 — 10/12/2026
+
+Correções conferidas com um export real do iPhone (pt-BR, 2023 a 2026, 300 mil mensagens).
+
+- **Exports do iPhone voltaram a abrir**: o arquivo começa com `[13/10/2023, 21:08:36]`, e o WhatsWrapped achava que o `[` era o começo de um JSON do Telegram e mandava usar o TeleWrapped. Agora só recusa o que de fato parece JSON.
+- **Legenda antes do aviso**: no iPhone a legenda vem primeiro (`Janta ‎imagem ocultada`). A mensagem conta como foto, e só a legenda como texto, em vez de "imagem ocultada" ir parar entre as palavras mais usadas. Em documentos (`Notas.pdf • ‎2 páginas ‎documento omitido`), o nome do arquivo não conta como texto. Sem a marca invisível que o WhatsApp põe antes do aviso, é alguém escrevendo, e continua sendo texto.
+- **Chamadas no formato do iPhone** ("Ligação de voz. ‎42 segundos", "Ligação de voz. ‎Não atendida", "Ligação de vídeo perdida") contam como mídia, em vez de aviso do sistema.
+- "Cartão do contato omitido" e "imagem de produto omitida" contam como mídia.
+- A linha vazia que o iPhone põe antes de um álbum (`[03/12/2026, 17:16:16] Edu:`) não conta como mensagem nem como aviso.
+- **Nome da conversa**: no iPhone, o texto se chama `_chat.txt`, então o nome vem do zip (`WhatsApp Chat - Nome.zip`) ou, no `.txt` solto, do remetente do aviso de criptografia, que é o nome da conversa. Antes aparecia "_chat".
+
 ## 0.2.0 — 10/12/2026
 
 - **Visual do gttr.com.br**: o cabeçalho é o do site (◆ gttr.com.br, com o nome da ferramenta ao lado e o link para a outra), e as páginas usam as mesmas cores neutras, títulos com serifa, cantos e rodapé em fonte mono. Cada ferramenta continua com a sua cor (verde no WhatsWrapped, azul no TeleWrapped). Na página inicial, as duas ferramentas viraram blocos como os da página inicial do gttr.com.br.

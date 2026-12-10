@@ -160,3 +160,38 @@ describe('WhatsApp export with dashes, captions and forwards (format of late 202
     expect(waiting.kind).toBe('unavailable');
   });
 });
+
+describe('WhatsApp iPhone export, pt-BR (captions before placeholders)', () => {
+  const L = '‎';
+  const txt = [
+    `[13/10/2023, 21:08:36] Bia ❤️‍🩹: ${L}As mensagens e ligações são protegidas com a criptografia de ponta a ponta.`,
+    `${L}[13/10/2023, 21:13:04] Bia ❤️‍🩹: ${L}figurinha omitida`,
+    `${L}[01/01/2024, 20:51:26] Bia ❤️‍🩹: Janta ${L}imagem ocultada`,
+    `${L}[19/02/2024, 16:19:25] Edu: Notas.pdf • ${L}2 páginas ${L}documento omitido`,
+    `${L}[14/10/2023, 21:35:41] Edu: ${L}Cartão do contato omitido`,
+    `[20/11/2026, 00:41:25] Edu: ${L}Ligação de voz. ${L}Não atendida`,
+    `[20/11/2026, 00:41:29] Edu: ${L}Ligação de voz. ${L}42 segundos`,
+    `[10/11/2023, 02:23:32] Bia ❤️‍🩹: ${L}Ligação de vídeo perdida`,
+    '[03/12/2026, 17:16:16] Edu:',
+    `${L}[03/12/2026, 17:16:16] Edu: ${L}imagem ocultada`,
+    '[03/12/2026, 17:17:00] Edu: comprei uma imagem ocultada',
+  ].join('\r\n');
+  const chat = parseWhatsApp(txt);
+  it('names the chat after the sender of the encryption notice', () => {
+    expect(chat.title).toBe('Bia ❤️‍🩹');
+    expect(chat.events).toHaveLength(1);
+  });
+  it('reads captions, documents, contacts and calls', () => {
+    const m = chat.messages;
+    expect(m).toHaveLength(9);
+    const at = (d) => m.find((x) => x.ts === d);
+    expect(at(Date.UTC(2023, 9, 13, 21, 13, 4))).toMatchObject({ kind: 'media', media: 'sticker' });
+    expect(at(Date.UTC(2024, 0, 1, 20, 51, 26))).toMatchObject({ kind: 'media', media: 'photo', text: 'Janta' });
+    expect(at(Date.UTC(2024, 1, 19, 16, 19, 25))).toMatchObject({ kind: 'media', media: 'document', text: '' });
+    expect(at(Date.UTC(2023, 9, 14, 21, 35, 41))).toMatchObject({ kind: 'media', media: 'contact' });
+    expect(m.filter((x) => x.media === 'call')).toHaveLength(3);
+    expect(at(Date.UTC(2026, 11, 3, 17, 16, 16))).toMatchObject({ kind: 'media', media: 'photo', text: '' });
+    // Without the direction mark it's someone typing, not a placeholder.
+    expect(m.at(-1)).toMatchObject({ kind: 'text', text: 'comprei uma imagem ocultada' });
+  });
+});

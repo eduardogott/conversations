@@ -1,6 +1,6 @@
 {
   "name": "chat-wrapped",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "WhatsWrapped and TeleWrapped: chat statistics that run in the browser",
   "scripts": {
     "dev": "vite",
