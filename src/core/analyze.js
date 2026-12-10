@@ -5,6 +5,7 @@ export const REPLY_CAP = 24 * 3600e3; // slower than this is not counted as a re
 export const IGNORED_GAP = 24 * 3600e3; // a burst with no answer for this long was "left on read"
 const DAY = 86400e3;
 const MAX_COLORED = 8;
+const PASTE_MIN_WORDS = 12;
 
 export const dayKey = (ts) => Math.floor(ts / DAY) * DAY;
 const monthKey = (ts) => {
@@ -131,6 +132,8 @@ export function analyze(chat, range = {}) {
   const wordCounts = new Map();
   const bi = new Map();
   const tri = new Map();
+  // Long texts pasted or forwarded again (a list, a chain message) count once in word rankings.
+  const seenLong = new Set();
   const emojiCounts = new Map();
   const daily = new Map();
   const monthly = new Map();
@@ -232,6 +235,14 @@ export function analyze(chat, range = {}) {
       if (!longest || toks.length > longest.words) longest = { ts: m.ts, text: m.text, words: toks.length, name: m.sender };
     }
     let dt = dayTokens.get(dk);
+    let rank = true;
+    if (toks.length >= PASTE_MIN_WORDS) {
+      const key = toks.join(' ');
+      if (seenLong.has(key)) rank = false;
+      else seenLong.add(key);
+    }
+    // A phrase counts once per message, so one long list can't fill the ranking on its own.
+    const grams = rank ? new Set() : null;
     for (let t = 0; t < toks.length; t++) {
       const w = toks[t];
       // vocabulary richness: distinct words per 500-word chunk
@@ -241,6 +252,7 @@ export function analyze(chat, range = {}) {
         p.chunkSet = new Set();
         p.chunkLen = 0;
       }
+      if (!rank) continue;
       if (!isStopword(w)) {
         inc(wordCounts, w);
         inc(p.wordCounts, w);
@@ -250,13 +262,14 @@ export function analyze(chat, range = {}) {
       }
       if (t + 1 < toks.length) {
         const g2 = [w, toks[t + 1]];
-        if (ngramOk(g2)) inc(bi, g2.join(' '));
+        if (ngramOk(g2)) grams.add(g2.join(' '));
       }
       if (t + 2 < toks.length) {
         const g3 = [w, toks[t + 1], toks[t + 2]];
-        if (ngramOk(g3)) inc(tri, g3.join(' '));
+        if (ngramOk(g3)) grams.add(g3.join(' '));
       }
     }
+    if (grams) for (const g of grams) inc(g.indexOf(' ') === g.lastIndexOf(' ') ? bi : tri, g);
     for (const e of m.emojis) {
       inc(emojiCounts, e);
       inc(p.emojiCounts, e);

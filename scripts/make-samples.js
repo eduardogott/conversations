@@ -41,6 +41,9 @@ function timeline(start, days, perDay) {
   return out;
 }
 const pad = (n) => String(n).padStart(2, '0');
+mkdirSync('samples', { recursive: true });
+// Placeholders a real Android pt-BR export has in place of media and undecrypted messages.
+const PLACEHOLDERS = ['<Mídia oculta>', 'Mensagem de voz omitida', 'Aguardando mensagem. Essa ação pode levar alguns instantes.', 'Mensagem apagada'];
 
 // Android pt-BR group
 {
@@ -54,7 +57,7 @@ const pad = (n) => String(n).padStart(2, '0');
     if (rand() < 0.3 && prev) who = prev;
     prev = who;
     const r = rand();
-    const body = r < 0.06 ? '<Mídia oculta>' : r < 0.07 ? 'Mensagem apagada' : r < 0.09 ? `@⁨${pick(PEOPLE).split(' ')[0]}⁩ ${pick(LINES)}` : pick(LINES);
+    const body = r < 0.08 ? pick(PLACEHOLDERS) : r < 0.09 ? `@⁨${pick(PEOPLE).split(' ')[0]}⁩ ${pick(LINES)}` : pick(LINES);
     lines.push(`${head} - ${who}: ${body}`);
   }
   writeFileSync('samples/whatsapp-group.txt', lines.join('\n'));

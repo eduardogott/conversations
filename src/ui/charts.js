@@ -24,6 +24,8 @@ function base() {
       legend: { display: false },
       tooltip: {
         backgroundColor: cssVar('--ink') || '#111',
+        titleColor: cssVar('--panel') || '#fff',
+        bodyColor: cssVar('--panel') || '#fff',
         padding: 10,
         cornerRadius: 6,
         titleFont: { weight: '600' },

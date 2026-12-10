@@ -1,5 +1,7 @@
 import { STOPWORDS } from './stopwords.js';
 
+// Gender-inclusive endings such as "parceiro(a)" or "amigos(as)" stay with their word.
+const GENDER_RE = /(\p{L})\((?:a|o|as|os|e|es)\)(?![\p{L}])/giu;
 const URL_RE = /\b(?:https?:\/\/|www\.)\S+/gi;
 const WORD_RE = /(?<![\p{N}\p{L}\p{M}])[\p{L}\p{M}][\p{L}\p{M}\p{N}'’]*/gu;
 const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
@@ -25,7 +27,7 @@ export function canonicalWord(w) {
 
 export function tokenize(text) {
   if (!text) return [];
-  const clean = text.replace(URL_RE, ' ').toLowerCase();
+  const clean = text.replace(URL_RE, ' ').replace(GENDER_RE, '$1').toLowerCase();
   const out = [];
   for (const m of clean.matchAll(WORD_RE)) {
     const w = canonicalWord(m[0]);

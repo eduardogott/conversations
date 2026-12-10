@@ -356,4 +356,12 @@ $('#restart').addEventListener('click', () => {
   textarea.focus();
 });
 
+// Charts and the word cloud read colors when drawn, so draw them again in the new theme.
+document.addEventListener('themechange', () => {
+  if (!state.stats) return;
+  renderAll();
+  const q = $('#search-q')?.value;
+  if (q) runSearch(q);
+});
+
 setPhase('start');

@@ -87,3 +87,41 @@ describe('body classification', () => {
     expect(() => parseWhatsApp('hello there')).toThrow(/WhatsApp export/);
   });
 });
+
+describe('WhatsApp placeholders (real pt-BR and en exports)', () => {
+  const cases = [
+    ['Mensagem de voz omitida', 'media', 'audio'],
+    ['<Mensagem de voz omitida>', 'media', 'audio'],
+    ['‎áudio ocultado', 'media', 'audio'],
+    ['‎imagem ocultada', 'media', 'photo'],
+    ['‎figurinha omitida', 'media', 'sticker'],
+    ['‎GIF omitido', 'media', 'gif'],
+    ['‎Cartão de contato omitido', 'media', 'contact'],
+    ['<Visualização única omitida>', 'media', 'media'],
+    ['<Mídia oculta>', 'media', 'media'],
+    ['voice message omitted', 'media', 'audio'],
+    ['Aguardando mensagem. Essa ação pode levar alguns instantes.', 'unavailable', undefined],
+    ['Waiting for this message. This may take a while.', 'unavailable', undefined],
+    ['‎Missed voice call', 'media', 'call'],
+    ['‎Chamada de vídeo perdida', 'media', 'call'],
+    ['‎Ligação de voz, 12 min', 'media', 'call'],
+    ['Esta mensagem foi apagada pelo administrador Ana', 'deleted', undefined],
+  ];
+  for (const [body, kind, media] of cases) {
+    it(`reads "${body}"`, () => {
+      const c = classifyBody(body.replace(/[‎]/g, ''));
+      expect(c.kind).toBe(kind);
+      if (media) expect(c.media).toBe(media);
+      expect(c.text).toBe('');
+    });
+  }
+  it('leaves ordinary sentences alone', () => {
+    expect(classifyBody('chamada de vídeo amanhã?').kind).toBe('text');
+    expect(classifyBody('isso tá oculto').kind).toBe('text');
+    expect(classifyBody('aguardando mensagem dela kkk').kind).toBe('text');
+  });
+  it('keeps a poll question but not its options', () => {
+    const c = classifyBody('ENQUETE:\nPizza ou hambúrguer?\nOPÇÃO: Pizza (3 votos)\nOPÇÃO: Hambúrguer (1 voto)');
+    expect(c).toMatchObject({ kind: 'media', media: 'poll', text: 'Pizza ou hambúrguer?' });
+  });
+});

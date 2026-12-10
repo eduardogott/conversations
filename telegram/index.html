@@ -8,13 +8,21 @@
   <meta property="og:title" content="TeleWrapped">
   <meta property="og:description" content="See Telegram chat statistics: who talks most, reply times, top words and emojis, and Wrapped cards to share. Runs entirely in your browser.">
   <meta name="theme-color" content="#1c5ba6">
+  <script src="/theme.js"></script>
   <link rel="icon" href="/favicon-telegram.svg" type="image/svg+xml">
 </head>
 <body data-platform="telegram" data-phase="start">
   <a class="skip" href="#main">Skip to content</a>
-  <header class="top">
-    <a class="wordmark" href="/telegram/">TeleWrapped</a>
-    <a class="top-link" href="/whatsapp/">WhatsApp chat? Use WhatsWrapped</a>
+  <header class="site-header">
+    <p class="site-crumbs">
+      <a class="site-title" href="https://gttr.com.br"><span class="brand-mark">◆</span>gttr<span class="dim">.com.br</span></a>
+      <span class="crumb-sep" aria-hidden="true">/</span>
+      <a class="wordmark" href="/telegram/">TeleWrapped</a>
+    </p>
+    <nav class="site-nav" aria-label="Other tool">
+      <a href="/whatsapp/" title="WhatsApp chat? Use WhatsWrapped">WhatsWrapped</a>
+      <button type="button" class="theme-toggle" aria-label="Switch to dark mode">☾</button>
+    </nav>
   </header>
 
   <main id="main">
@@ -27,7 +35,7 @@
           <label for="paste" class="sr">Exported chat</label>
           <textarea id="paste" rows="7" spellcheck="false" placeholder="Drop result.json here, or paste its contents.
 
-{ "name": "Família", "type": "private_group", "messages": [ … ] }"></textarea>
+{ &quot;name&quot;: &quot;Família&quot;, &quot;type&quot;: &quot;private_group&quot;, &quot;messages&quot;: [ … ] }"></textarea>
           <div class="composer-bar">
             <label class="file-btn">
               <input type="file" id="file" accept=".json,application/json">

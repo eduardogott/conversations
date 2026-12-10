@@ -10,16 +10,39 @@ const SENDER_RE = /^([^:\n]{1,80}?):\s([\s\S]*)$/;
 const SYSTEM_VERB_RE =
   /\s(added|removed|left|joined|created|changed|deleted|turned|pinned|adicionou|removeu|saiu|entrou|criou|mudou|alterou|apagou|fixou|añadió|eliminó|salió|se unió|creó|cambió)\b/i;
 
-const OMITTED_RE = /^<(media omitted|mídia oculta|midia oculta|multimedia omitido|archivo omitido|medien ausgeschlossen)>$/i;
-const IOS_OMITTED_RE =
-  /^(image|photo|video|audio|sticker|gif|document|contact card|imagem|foto|vídeo|áudio|figurinha|documento|cartão de contato|imagen|audio|stickers?)\s+(omitted|omitid[oa]|ocultad[oa]|omitida)$/i;
+// Placeholders WhatsApp writes instead of media: "<Mídia oculta>", "<Media omitted>",
+// "image omitted", "‎áudio ocultado", "Mensagem de voz omitida", "<Visualização única omitida>".
+const MEDIA_NOUNS = [
+  'image', 'photo', 'video', 'audio', 'sticker', 'gif', 'document', 'contact card', 'voice message', 'video note',
+  'view once (?:photo|video|message|voice message)', 'media',
+  'imagem', 'foto', 'vídeo', 'áudio', 'figurinha', 'documento', 'cartão de contato', 'contato',
+  'mensagem de voz', 'mensagem de vídeo', 'recado de vídeo', 'mídia', 'midia',
+  '(?:mensagem de )?visualização única', '(?:foto|vídeo|imagem) de visualização única',
+  'imagen', 'archivo', 'nota de voz', 'mensaje de voz', 'multimedia', 'stickers?', 'medien',
+].join('|');
+const OMITTED_RE = new RegExp(
+  `^<?\\s*(${MEDIA_NOUNS})\\s+(omitted|omitid[oa]|ocultad[oa]|ocult[oa]|excluíd[oa]|ausgeschlossen)\\s*>?$`,
+  'i'
+);
+const BRACKET_OMITTED_RE = /^<(media omitted|mídia oculta|midia oculta|multimedia omitido|archivo omitido|medien ausgeschlossen)>$/i;
 const ATTACHED_RE = /<(?:attached|anexado|adjunto):\s*([^>]+)>/i;
 const FILE_ATTACHED_RE = /^(\S+\.\w{2,5})\s+\((file attached|arquivo anexado|archivo adjunto)\)/i;
-const LOCATION_RE = /^(location|localização|ubicación|localizacao):\s/i;
-const POLL_RE = /^(poll|enquete|encuesta):\s*$/im;
+const LOCATION_RE = /^(location|localização|ubicación|localizacao):\s|^(live location shared|localização em tempo real compartilhada|ubicación en tiempo real compartida)\.?$/i;
+const POLL_RE = /^(poll|enquete|encuesta):\s*$/i;
+const POLL_OPTION_RE = /^\s*(option|opção|opcao|opción):\s/i;
 const DELETED_RE =
-  /^(this message was deleted\.?|you deleted this message\.?|mensagem apagada\.?|essa mensagem foi apagada\.?|esta mensagem foi apagada\.?|você apagou esta mensagem\.?|voce apagou esta mensagem\.?|se eliminó este mensaje\.?|eliminaste este mensaje\.?)$/i;
-const EDITED_RE = /\s*<(this message was edited|mensagem editada|se editó este mensaje)>\s*$/i;
+  /^(this message was deleted|you deleted this message|mensagem apagada|essa mensagem foi apagada|esta mensagem foi apagada|você apagou esta mensagem|voce apagou esta mensagem|você apagou essa mensagem|se eliminó este mensaje|eliminaste este mensaje)(\s+(by|pelo|pela|por)\s.{1,80})?\.?$/i;
+// A message the phone never managed to decrypt.
+const WAITING_RE =
+  /^(waiting for this message|aguardando (esta |essa )?mensagem|esperando (este |el )?mensaje)(\.?|\.\s+[^\n]{3,80})$/i;
+// Calls show up as messages in iPhone exports: "‎Missed voice call", "‎Chamada de vídeo, 12 min".
+const DURATION = String.raw`(?:,?\s*\d+\s*(?:s|sec|seg|min|h|hr|hora)\w*)`;
+const CALL_RE = new RegExp(
+  String.raw`^(?:(?:missed|silenced)\s+)?(?:group\s+)?(?:voice|video)\s+call(?:${DURATION}|,?\s*(?:no answer|tap to call back|click to call back))?\.?$|` +
+    String.raw`^(?:chamada|ligação|llamada)\s+(?:de\s+)?(?:voz|vídeo|video)(?:\s+(?:em|de)\s+grupo|\s+grupal)?(?:\s+(?:perdida|silenciada|não atendida))?(?:${DURATION}|,?\s*(?:toque para retornar|clique para retornar|sin respuesta))?\.?$`,
+  'i'
+);
+const EDITED_RE = /\s*<(this message was edited|mensagem editada|esta mensagem foi editada|essa mensagem foi editada|se editó este mensaje)>\s*$/i;
 
 function mediaKindFromName(name) {
   const n = name.toLowerCase();
@@ -34,6 +57,9 @@ function mediaKindFromName(name) {
 
 function mediaKindFromWord(word) {
   const w = word.toLowerCase();
+  if (/^(media|mídia|midia|multimedia|medien)$/.test(w)) return 'media';
+  if (/voz|voice|ptt/.test(w)) return 'audio';
+  if (/visualiza|view once|única|unica/.test(w)) return 'media';
   if (/image|photo|imagem|foto|imagen/.test(w)) return 'photo';
   if (/vídeo|video/.test(w)) return 'video';
   if (/áudio|audio/.test(w)) return 'audio';
@@ -52,10 +78,13 @@ export function classifyBody(body) {
     text = text.replace(EDITED_RE, '');
   }
   const t = text.trim();
+  const first = t.split('\n')[0];
   if (DELETED_RE.test(t)) return { kind: 'deleted', text: '', edited };
-  if (OMITTED_RE.test(t)) return { kind: 'media', media: 'media', text: '', edited };
-  const omitted = t.match(IOS_OMITTED_RE);
+  if (WAITING_RE.test(t)) return { kind: 'unavailable', text: '', edited };
+  if (BRACKET_OMITTED_RE.test(t)) return { kind: 'media', media: 'media', text: '', edited };
+  const omitted = t.match(OMITTED_RE);
   if (omitted) return { kind: 'media', media: mediaKindFromWord(omitted[1]), text: '', edited };
+  if (CALL_RE.test(t)) return { kind: 'media', media: 'call', text: '', edited };
   const att = t.match(ATTACHED_RE);
   if (att) {
     const caption = t.replace(ATTACHED_RE, '').trim();
@@ -66,8 +95,12 @@ export function classifyBody(body) {
     const caption = t.slice(fa[0].length).trim();
     return { kind: 'media', media: mediaKindFromName(fa[1]), text: caption, edited };
   }
-  if (LOCATION_RE.test(t)) return { kind: 'media', media: 'location', text: '', edited };
-  if (POLL_RE.test(t.split('\n')[0])) return { kind: 'media', media: 'poll', text: t.split('\n').slice(1).join('\n'), edited };
+  if (LOCATION_RE.test(first)) return { kind: 'media', media: 'location', text: '', edited };
+  if (POLL_RE.test(first)) {
+    // Keep the question, not the options and their vote counts.
+    const question = t.split('\n').slice(1).filter((l) => !POLL_OPTION_RE.test(l)).join('\n').trim();
+    return { kind: 'media', media: 'poll', text: question, edited };
+  }
   if (t === 'null') return { kind: 'media', media: 'media', text: '', edited };
   return { kind: 'text', text, edited };
 }
