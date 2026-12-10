@@ -29,7 +29,6 @@ Rules worth knowing:
 - Reply times only count answers within 24 hours.
 - "Left on read" is a run of messages that got no message from anyone for 24 hours.
 - Common Portuguese, English and Spanish words are left out of word rankings (`src/core/stopwords.js`).
-- A phrase counts once per message, and a long text (12 words or more) pasted again counts only the first time (`PASTE_MIN_WORDS`).
 - WhatsApp placeholders such as "Mensagem de voz omitida" or "Aguardando mensagem" count as media or empty messages, never as words (`src/core/parse-whatsapp.js`).
 
 ## Versions

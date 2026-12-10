@@ -125,3 +125,38 @@ describe('WhatsApp placeholders (real pt-BR and en exports)', () => {
     expect(c).toMatchObject({ kind: 'media', media: 'poll', text: 'Pizza ou hambúrguer?' });
   });
 });
+
+describe('WhatsApp export with dashes, captions and forwards (format of late 2026)', () => {
+  const txt = [
+    'As mensagens e as ligações são protegidas com a criptografia de ponta a ponta.',
+    '[11/27/26, 2:29:20 PM] Ana: oiie',
+    '[11/27/26, 2:29:23 PM] Você: <figurinha omitida>',
+    '[11/27/26, 11:28:21 PM] - Você recebeu uma mensagem no seu celular, mas ela não é compatível com sua versão do WhatsApp Web.',
+    '[12/3/26, 3:28:28 PM] - [Ligação]',
+    '[12/3/26, 4:22:03 PM] Você: <Mensagem de album>',
+    '[12/3/26, 4:22:07 PM] Você: <imagem ocultada> minha cidade',
+    '[12/3/26, 4:22:08 PM] Você: <imagem ocultada>',
+    '[12/3/26, 4:23:00 PM] Ana: [Encaminhada] <áudio omitido>',
+    '[12/3/26, 4:24:00 PM] Ana: [Encaminhada] olha isso',
+    '[12/3/26, 4:25:00 PM] Ana: <mensagem de voz omitida>',
+    '[12/3/26, 4:26:00 PM] Ana: Aguardando mensagem. Essa ação pode levar alguns instantes.',
+  ].join('\n');
+  const chat = parseWhatsApp(txt);
+  it('reads system lines without the dash and skips album markers', () => {
+    expect(chat.events.map((e) => e.text)).toEqual([
+      'Você recebeu uma mensagem no seu celular, mas ela não é compatível com sua versão do WhatsApp Web.',
+      '[Ligação]',
+    ]);
+    expect(chat.messages).toHaveLength(8);
+  });
+  it('keeps photo captions and reads forwarded media', () => {
+    const [, sticker, cap, photo, fwdAudio, fwdText, voice, waiting] = chat.messages;
+    expect(sticker).toMatchObject({ kind: 'media', media: 'sticker' });
+    expect(cap).toMatchObject({ kind: 'media', media: 'photo', text: 'minha cidade' });
+    expect(photo).toMatchObject({ kind: 'media', media: 'photo', text: '' });
+    expect(fwdAudio).toMatchObject({ kind: 'media', media: 'audio' });
+    expect(fwdText).toMatchObject({ kind: 'text', text: 'olha isso' });
+    expect(voice).toMatchObject({ kind: 'media', media: 'audio' });
+    expect(waiting.kind).toBe('unavailable');
+  });
+});

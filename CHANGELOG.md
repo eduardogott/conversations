@@ -8,14 +8,17 @@ O número da versão fica no `package.json`.
 
 - **Visual do gttr.com.br**: o cabeçalho é o do site (◆ gttr.com.br, com o nome da ferramenta ao lado e o link para a outra), e as páginas usam as mesmas cores neutras, títulos com serifa, cantos e rodapé em fonte mono. Cada ferramenta continua com a sua cor (verde no WhatsWrapped, azul no TeleWrapped). Na página inicial, as duas ferramentas viraram blocos como os da página inicial do gttr.com.br.
 - **Modo escuro**, com o botão ☾/☀ do gttr.com.br. Sem escolha salva, segue o sistema. Os gráficos e a nuvem de palavras são redesenhados ao trocar.
-- **Sem lixo do WhatsApp nas palavras e frases**: o que o WhatsApp escreve no lugar de mensagens não entra mais nas contagens de palavras e frases:
-  - "Mensagem de voz omitida" e os outros avisos de mídia (com ou sem `< >`), como "áudio ocultado", "figurinha omitida", "GIF omitido", "Cartão de contato omitido" e "Visualização única omitida", em português, inglês e espanhol, contam como mídia.
+- **Sem lixo do WhatsApp nas palavras e frases**, conferido com um export real (iPhone, pt-BR, dezembro de 2026). O que o WhatsApp escreve no lugar de mensagens não entra mais nas contagens:
+  - `<mensagem de voz omitida>`, `<figurinha omitida>`, `<imagem ocultada>`, `<vídeo omitido>`, `<áudio omitido>`, `<documento omitido>` e os demais avisos de mídia, com ou sem `< >`, em português, inglês e espanhol, contam como mídia. Quando o aviso vem seguido de legenda (`<imagem ocultada> minha cidade`), a legenda conta como texto da foto.
+  - `<Mensagem de album>` não conta como mensagem; as fotos do álbum vêm logo depois, cada uma na sua linha.
+  - `[Encaminhada]` sai do começo das mensagens encaminhadas, então um áudio encaminhado conta como áudio.
   - "Aguardando mensagem. Essa ação pode levar alguns instantes." (mensagem que o celular não conseguiu abrir) conta como mensagem, mas sem texto.
+  - Avisos do sistema no formato novo (`[12/3/26, 3:28:28 PM] - [Ligação]`) não levam mais o "- " junto.
   - Chamadas que o iPhone exporta como mensagem ("Chamada de vídeo perdida", "Missed voice call") contam como mídia.
   - "Esta mensagem foi apagada pelo administrador" conta como mensagem apagada.
   - Nas enquetes, só a pergunta conta, sem as opções e os votos.
-- **Frases contam uma vez por mensagem**, e um texto longo colado de novo (uma lista, uma corrente) só conta da primeira vez. Antes, uma lista colada algumas vezes enchia o ranking de frases sozinha.
-- Terminações como "parceiro(a)" e "amigos(as)" ficam junto da palavra, em vez de virar um "a" solto nas frases.
+- **Risadas de teclado** ("kakakakak", "kaksksks", "kajskajsj") contam como "kkkk", como as de só "k".
+- Emojis com gênero ou profissão (🤦‍♀️) aparecem certos; antes perdiam o seletor de emoji e podiam aparecer separados.
 - Correção: o exemplo no campo de texto do TeleWrapped tinha aspas sem escape, o que quebrava o HTML da página.
 - Correção: `npm run sample` cria a pasta `samples/` se ela não existir. A conversa de exemplo do WhatsApp agora tem os avisos de um export real (mídia oculta, mensagem de voz, mensagem aguardando, mensagem apagada).
 

@@ -43,7 +43,7 @@ function timeline(start, days, perDay) {
 const pad = (n) => String(n).padStart(2, '0');
 mkdirSync('samples', { recursive: true });
 // Placeholders a real Android pt-BR export has in place of media and undecrypted messages.
-const PLACEHOLDERS = ['<Mídia oculta>', 'Mensagem de voz omitida', 'Aguardando mensagem. Essa ação pode levar alguns instantes.', 'Mensagem apagada'];
+const PLACEHOLDERS = ['<Mídia oculta>', '<mensagem de voz omitida>', '<figurinha omitida>', '<imagem ocultada> olha isso', 'Aguardando mensagem. Essa ação pode levar alguns instantes.', 'Mensagem apagada'];
 
 // Android pt-BR group
 {

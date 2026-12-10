@@ -1,7 +1,5 @@
 import { STOPWORDS } from './stopwords.js';
 
-// Gender-inclusive endings such as "parceiro(a)" or "amigos(as)" stay with their word.
-const GENDER_RE = /(\p{L})\((?:a|o|as|os|e|es)\)(?![\p{L}])/giu;
 const URL_RE = /\b(?:https?:\/\/|www\.)\S+/gi;
 const WORD_RE = /(?<![\p{N}\p{L}\p{M}])[\p{L}\p{M}][\p{L}\p{M}\p{N}'’]*/gu;
 const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
@@ -17,6 +15,8 @@ const segmenter =
 /** Fold laughter variants together so "kkkkkk" and "kkk" count as one word. */
 export function canonicalWord(w) {
   if (/^k{3,}$/.test(w)) return 'kkkk';
+  // Keyboard-smash laughter: "kakakakak", "kkajskaka", "kaksksks"
+  if (/^[kajsh]{5,}$/.test(w) && (w.split('k').length > 3 || (w.length >= 7 && w.split('k').length > 2))) return 'kkkk';
   if (/^(?:h[aeiu]){2,}h?$/.test(w)) return 'haha';
   if (/^(?:rs){2,}$/.test(w)) return 'rsrs';
   if (/^(?:ks){2,}k?$/.test(w)) return 'ksks';
@@ -27,7 +27,7 @@ export function canonicalWord(w) {
 
 export function tokenize(text) {
   if (!text) return [];
-  const clean = text.replace(URL_RE, ' ').replace(GENDER_RE, '$1').toLowerCase();
+  const clean = text.replace(URL_RE, ' ').toLowerCase();
   const out = [];
   for (const m of clean.matchAll(WORD_RE)) {
     const w = canonicalWord(m[0]);
@@ -48,8 +48,9 @@ export function extractEmojis(text) {
     if (!EMOJI_RE.test(g)) continue;
     let base = g.replace(SKIN_AND_VS, '');
     if (!base || NOT_EMOJI.has(base)) continue;
-    // Symbols like ❤ need the emoji selector to be drawn in color
-    if ([...base].length === 1 && !EMOJI_PRESENTATION.test(base)) base += '\uFE0F';
+    // Pictographs drawn as text by default need the emoji selector to be drawn in color,
+    // also inside sequences such as 🤦‍♀️
+    base = Array.from(base, (ch) => (EMOJI_RE.test(ch) && !EMOJI_PRESENTATION.test(ch) ? ch + '\uFE0F' : ch)).join('');
     out.push(base);
   }
   return out;

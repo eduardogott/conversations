@@ -4,7 +4,8 @@ import { cleanInvisible } from './text.js';
 // iOS: "[10/12/2026, 00:56:12] ". Spaces are normalized before matching.
 const DATE = String.raw`(\d{1,4})([\/.\-])(\d{1,2})\2(\d{1,4})\.?,?\s+(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?\s*([ap]\.?\s?m\.?)?`;
 const ANDROID_RE = new RegExp(`^${DATE}\\s*[-–]\\s+`, 'i');
-const IOS_RE = new RegExp(`^\\[${DATE}\\]\\s*`, 'i');
+// Newer exports put a dash before system lines: "[12/3/26, 3:28:28 PM] - [Ligação]".
+const IOS_RE = new RegExp(`^\\[${DATE}\\]\\s*(?:[-–]\\s+)?`, 'i');
 
 const SENDER_RE = /^([^:\n]{1,80}?):\s([\s\S]*)$/;
 const SYSTEM_VERB_RE =
@@ -20,11 +21,13 @@ const MEDIA_NOUNS = [
   '(?:mensagem de )?visualização única', '(?:foto|vídeo|imagem) de visualização única',
   'imagen', 'archivo', 'nota de voz', 'mensaje de voz', 'multimedia', 'stickers?', 'medien',
 ].join('|');
-const OMITTED_RE = new RegExp(
-  `^<?\\s*(${MEDIA_NOUNS})\\s+(omitted|omitid[oa]|ocultad[oa]|ocult[oa]|excluíd[oa]|ausgeschlossen)\\s*>?$`,
-  'i'
-);
-const BRACKET_OMITTED_RE = /^<(media omitted|mídia oculta|midia oculta|multimedia omitido|archivo omitido|medien ausgeschlossen)>$/i;
+const OMITTED_WORD = '(?:omitted|omitid[oa]|ocultad[oa]|ocult[oa]|excluíd[oa]|ausgeschlossen)';
+// Bare form, the whole message: "image omitted", "Mensagem de voz omitida".
+const OMITTED_RE = new RegExp(`^(${MEDIA_NOUNS})\\s+${OMITTED_WORD}$`, 'i');
+// Bracketed form, which newer exports follow with the caption: "<imagem ocultada> minha cidade".
+const BRACKET_OMITTED_RE = new RegExp(`^<\\s*(${MEDIA_NOUNS})\\s+${OMITTED_WORD}\\s*>\\s*([\\s\\S]*)$`, 'i');
+// Marks the start of an album; the photos follow as their own messages.
+const ALBUM_RE = /^<(mensagem de [áa]lbum|album message|mensaje de [áa]lbum)>$/i;
 const ATTACHED_RE = /<(?:attached|anexado|adjunto):\s*([^>]+)>/i;
 const FILE_ATTACHED_RE = /^(\S+\.\w{2,5})\s+\((file attached|arquivo anexado|archivo adjunto)\)/i;
 const LOCATION_RE = /^(location|localização|ubicación|localizacao):\s|^(live location shared|localização em tempo real compartilhada|ubicación en tiempo real compartida)\.?$/i;
@@ -42,6 +45,7 @@ const CALL_RE = new RegExp(
     String.raw`^(?:chamada|ligação|llamada)\s+(?:de\s+)?(?:voz|vídeo|video)(?:\s+(?:em|de)\s+grupo|\s+grupal)?(?:\s+(?:perdida|silenciada|não atendida))?(?:${DURATION}|,?\s*(?:toque para retornar|clique para retornar|sin respuesta))?\.?$`,
   'i'
 );
+const FORWARDED_RE = /^\s*\[(encaminhada|forwarded|reenviado)\]\s*/i;
 const EDITED_RE = /\s*<(this message was edited|mensagem editada|esta mensagem foi editada|essa mensagem foi editada|se editó este mensaje)>\s*$/i;
 
 function mediaKindFromName(name) {
@@ -73,6 +77,8 @@ function mediaKindFromWord(word) {
 export function classifyBody(body) {
   let text = body;
   let edited = false;
+  // Newer exports mark forwarded messages: "[Encaminhada] <áudio omitido>".
+  text = text.replace(FORWARDED_RE, '');
   if (EDITED_RE.test(text)) {
     edited = true;
     text = text.replace(EDITED_RE, '');
@@ -81,7 +87,9 @@ export function classifyBody(body) {
   const first = t.split('\n')[0];
   if (DELETED_RE.test(t)) return { kind: 'deleted', text: '', edited };
   if (WAITING_RE.test(t)) return { kind: 'unavailable', text: '', edited };
-  if (BRACKET_OMITTED_RE.test(t)) return { kind: 'media', media: 'media', text: '', edited };
+  if (ALBUM_RE.test(t)) return { kind: 'album', text: '', edited };
+  const bracketed = t.match(BRACKET_OMITTED_RE);
+  if (bracketed) return { kind: 'media', media: mediaKindFromWord(bracketed[1]), text: bracketed[2].trim(), edited };
   const omitted = t.match(OMITTED_RE);
   if (omitted) return { kind: 'media', media: mediaKindFromWord(omitted[1]), text: '', edited };
   if (CALL_RE.test(t)) return { kind: 'media', media: 'call', text: '', edited };
@@ -237,6 +245,7 @@ export function parseWhatsApp(input, { dateOrder: forcedOrder } = {}) {
     const mentions = extractRawMentions(rawMsg);
     const msgText = cleanInvisible(rawMsg);
     const c = classifyBody(msgText);
+    if (c.kind === 'album') continue;
     // iOS writes system notices as "Group name: ‎notice". Media and deletions also carry the mark.
     if (startsWithMark && c.kind === 'text') {
       events.push({ ts, text: msgText.trim() });
